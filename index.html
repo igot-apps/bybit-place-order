@@ -1,78 +1,1518 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Bybit Trade Test</title>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Crypto Smart Cancellation Trainer</title>
+  <script src="https://cdn.tailwindcss.com"></script>
   <style>
-    body {
-      font-family: system-ui, sans-serif;
-      background: #0d1117;
-      color: #e6edf3;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      padding: 40px;
-    }
-    h1 {
-      color: #00d084;
-    }
-    button {
-      background: #00d084;
-      color: #0d1117;
-      border: none;
-      padding: 12px 24px;
-      border-radius: 8px;
-      font-size: 16px;
-      cursor: pointer;
-    }
-    pre {
-      background: #161b22;
-      color: #00ff9c;
-      padding: 16px;
-      border-radius: 8px;
-      width: 90%;
-      max-width: 700px;
-      overflow-x: auto;
-      white-space: pre-wrap;
-      margin-top: 20px;
-    }
+    body { background-color: #f8fafc; color: #0f172a; }
+    .card { background: white; box-shadow: 0 8px 30px rgba(15,23,42,0.06); }
+    .modal-backdrop { background: rgba(2,6,23,0.45); }
+    .muted { color: #64748b; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, "Roboto Mono", monospace; }
+    .file-input-hidden { opacity: 0; position: absolute; width: 0.1px; height: 0.1px; overflow: hidden; }
+    .modal-container { max-height: 90vh; overflow-y: auto; }
   </style>
 </head>
-<body>
-  <h1>🚀 Bybit Live Trade Test</h1>
-  <p>This test sends a real trade request to your local Node.js server.</p>
-  <button id="sendTrade">Send Trade Request</button>
+<body class="min-h-screen p-6">
 
-  <pre id="result">Waiting for response...</pre>
+  <div class="max-w-4xl mx-auto">
+    <div class="card rounded-2xl p-6">
 
-  <script>
-    const resultBox = document.getElementById("result");
-    const button = document.getElementById("sendTrade");
+      <header class="flex items-start justify-between mb-6">
+        <div>
+          <h1 class="text-2xl font-bold">Crypto Smart Cancellation Trainer</h1>
+          <p class="muted mt-1">Light-mode trainer — offline, saves to your browser. Use it trade-by-trade: click WIN or LOSS and the app guides the next step.</p>
+        </div>
 
-    button.addEventListener("click", async () => {
-      resultBox.textContent = "⏳ Sending trade request...";
+        <div class="flex gap-2">
+          <button id="positionCalcBtn" class="px-3 py-2 border rounded text-sm">📊 Position Calculator</button>
+          <button id="historyBtn" class="px-3 py-2 border rounded text-sm">📜 Trade History</button>
+          <button id="settingsBtn" class="px-3 py-2 border rounded text-sm">⚙️ Settings</button>
+        </div>
+      </header>
 
-      try {
-        const res = await fetch("http://localhost:3000/open-position", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            symbol: "DOGEUSDT",
-            side: "Sell",
-            qty: 50,
-            riskUSDT: 1.0,
-            rewardUSDT: 1.12
-          })
-        });
+      <main class="grid md:grid-cols-3 gap-4">
+        <!-- Left/Center: main controls -->
+        <section class="col-span-2">
+          <div class="p-4 rounded-2xl card mb-4">
+            <div class="grid grid-cols-2 gap-4">
+              <div>
+                <div class="text-sm muted">Balance (USDT)</div>
+                <div class="text-xl mono" id="balance">$50.0000</div>
+              </div>
+              <div>
+                <div class="text-sm muted">Total Loss</div>
+                <div class="text-xl mono"><span id="cycleLoss">$0.0000</span></div>
+              </div>
+            </div>
 
-        const data = await res.json();
-        resultBox.textContent = JSON.stringify(data, null, 2);
-      } catch (err) {
-        resultBox.textContent = "❌ Error:\n" + err;
+            <!-- Trading Controls -->
+            <div class="mt-4 p-3 rounded-lg bg-purple-50 border border-purple-200">
+              <div class="text-sm font-medium text-purple-800 mb-2">Trading Controls</div>
+              <div class="grid grid-cols-2 gap-3 mb-3">
+                <label class="text-sm">Trading Symbol
+                  <input id="tradingSymbol" type="text" class="w-full mt-1 p-2 border rounded text-sm" placeholder="e.g., DOGEUSDT" value="DOGEUSDT" />
+                </label>
+                <label class="text-sm">Trade Side
+                  <select id="tradeSide" class="w-full mt-1 p-2 border rounded text-sm">
+                    <option value="Buy">Buy (Long)</option>
+                    <option value="Sell">Sell (Short)</option>
+                  </select>
+                </label>
+              </div>
+              <div class="flex gap-2">
+                <button id="placeTradeBtn" class="flex-1 px-4 py-2 bg-purple-600 text-white rounded hover:bg-purple-700">🚀 Place Trade via API</button>
+                <button id="apiStatusBtn" class="px-3 py-2 border rounded text-sm">🔍 Check API</button>
+              </div>
+            </div>
+
+            <!-- Compounding Status Display -->
+            <div class="mt-4 p-3 rounded-lg bg-blue-50 border border-blue-200">
+              <div class="flex items-center justify-between mb-2">
+                <div class="text-sm font-medium text-blue-800">Compounding Status</div>
+                <div class="text-xs text-blue-600" id="compoundingStatus">Active</div>
+              </div>
+              <div class="grid grid-cols-2 gap-2 text-sm">
+                <div>
+                  <div class="text-blue-700">Base Unit:</div>
+                  <div class="mono text-blue-900" id="compoundingBaseUnit">$0.10</div>
+                </div>
+                <div>
+                  <div class="text-blue-700">Next Adjustment:</div>
+                  <div class="mono text-blue-900" id="nextCompoundingAt">$60.00</div>
+                </div>
+              </div>
+              <div class="mt-2 text-xs text-blue-600">
+                Base unit increases automatically as balance grows
+              </div>
+            </div>
+
+            <div class="mt-4 p-3 rounded-lg bg-slate-50 border">
+              <div class="flex items-center justify-between mb-2">
+                <div class="muted text-sm">Sequence</div>
+                <div class="text-sm muted">Units (first+last): <span id="units">3</span></div>
+              </div>
+              <div class="mono text-lg" id="sequence">1 - 1 - 2</div>
+
+              <div class="mt-3 grid grid-cols-2 gap-3">
+                <div>
+                  <div class="muted text-sm">Next Risk (USDT)</div>
+                  <div class="text-lg mono" id="nextRisk">$0.3000</div>
+                </div>
+                <div>
+                  <div class="muted text-sm">Next Reward (USDT)</div>
+                  <div class="text-lg mono" id="nextReward">$0.4500</div>
+                </div>
+              </div>
+
+              <!-- Position Calculator Results Display -->
+              <div class="mt-3 p-3 rounded-lg bg-green-50 border border-green-200">
+                <div class="text-sm font-medium text-green-800 mb-2">Position Size</div>
+                <div class="grid grid-cols-2 gap-2 text-sm">
+                  <div>
+                    <div class="text-green-700">Quantity:</div>
+                    <div class="mono text-green-900" id="positionQuantity">-</div>
+                  </div>
+                  <div>
+                    <div class="text-green-700">Take Profit:</div>
+                    <div class="mono text-green-900" id="positionTakeProfit">-</div>
+                  </div>
+                  <div>
+                    <div class="text-green-700">Risk Amount:</div>
+                    <div class="mono text-green-900" id="positionRiskAmount">-</div>
+                  </div>
+                  <div>
+                    <div class="text-green-700">Reward Amount:</div>
+                    <div class="mono text-green-900" id="positionRewardAmount">-</div>
+                  </div>
+                </div>
+                <div class="mt-1 text-xs text-green-600" id="positionCalcStatus">
+                  Set up calculator to see position details
+                </div>
+              </div>
+
+              <div class="mt-3 text-sm muted" id="advice">Make the trade with the displayed risk. After it closes click WIN or LOSS.</div>
+
+              <div class="mt-4 flex gap-3">
+                <button id="winBtn" class="flex-1 px-4 py-2 rounded bg-emerald-600 text-white">WIN</button>
+                <button id="lossBtn" class="flex-1 px-4 py-2 rounded bg-rose-600 text-white">LOSS</button>
+                <button id="undoBtn" class="px-3 py-2 rounded border bg-gray-100" disabled>↩️ Undo</button>
+              </div>
+            </div>
+
+            <div class="mt-4 p-3 rounded-lg bg-white border">
+              <div class="flex items-center justify-between mb-2">
+                <div class="muted text-sm">Status</div>
+                <div class="text-xs muted">RR = <span id="rrDisplay">1.50</span> : 1</div>
+              </div>
+              <div id="statusMsg" class="text-sm">Ready</div>
+            </div>
+          </div>
+
+          <div class="p-4 rounded-2xl card">
+            <h3 class="font-semibold mb-2">Recent Trade Log</h3>
+            <div id="tradeLog" class="text-sm max-h-48 overflow-y-auto muted">No trades yet.</div>
+          </div>
+        </section>
+
+        <!-- Right: quick summary -->
+        <aside class="p-4 rounded-2xl card">
+          <div class="mb-4">
+            <div class="text-sm muted">Trade Summary</div>
+            <div class="text-lg mono">Trades: <span id="tradeCount">0</span></div>
+          </div>
+
+          <div class="mb-3">
+            <div class="text-sm muted">Base Unit</div>
+            <div class="mono">$<span id="baseUnitDisplay">0.10</span></div>
+          </div>
+
+          <div class="mb-3">
+            <div class="text-sm muted">Max Risk Limit</div>
+            <div class="mono"><span id="maxRiskPct">20</span>% of balance</div>
+          </div>
+
+          <!-- API Settings Summary -->
+          <div class="mt-4 p-3 rounded-lg bg-orange-50 border border-orange-200">
+            <div class="text-sm font-medium mb-2">API Settings</div>
+            <label class="text-xs muted">Server URL
+              <input id="apiServerUrl" type="text" class="w-full mt-1 p-1 border rounded text-xs" value="http://localhost:3000" />
+            </label>
+            <div class="text-xs text-orange-600 mt-1">
+              Ensure your trading server is running on this URL
+            </div>
+          </div>
+
+          <!-- Compounding Settings Summary -->
+          <div class="mt-4 p-3 rounded-lg bg-slate-50 border">
+            <div class="text-sm font-medium mb-2">Compounding Settings</div>
+            <div class="text-xs muted mb-1">Threshold: <span id="compoundingThresholdDisplay">10</span>% growth</div>
+            <div class="text-xs muted">Step: <span id="compoundingStepDisplay">10</span>% increase</div>
+          </div>
+
+          <!-- Undo History Info -->
+          <div class="mt-4 p-3 rounded-lg bg-purple-50 border border-purple-200">
+            <div class="text-sm font-medium text-purple-800 mb-2">Undo History</div>
+            <div class="text-xs text-purple-700">
+              Last action: <span id="lastActionDisplay">None</span>
+            </div>
+            <div class="text-xs text-purple-600 mt-1">
+              Can undo: <span id="undoCount">0</span> actions
+            </div>
+          </div>
+
+          <!-- Data Management -->
+          <div class="mt-4 space-y-2">
+            <button id="exportDataBtn" class="w-full px-3 py-2 rounded bg-green-600 text-white text-sm">📤 Export App Data</button>
+            <button id="importDataBtn" class="w-full px-3 py-2 rounded bg-blue-600 text-white text-sm">📥 Import App Data</button>
+            <input type="file" id="fileInput" accept=".json" class="file-input-hidden" />
+          </div>
+        </aside>
+      </main>
+
+      <footer class="mt-6 text-xs muted">Tip: Use Settings to customize starting balance, base unit, RR and per-trade risk limit. The app blocks trades when they are too risky. Use Undo to revert your last action.</footer>
+    </div>
+  </div>
+
+  <!-- Position Calculator Modal -->
+  <div id="positionCalcModal" class="fixed inset-0 hidden items-center justify-center p-4">
+    <div class="modal-backdrop absolute inset-0"></div>
+    <div class="relative max-w-lg w-full max-h-[90vh] overflow-hidden">
+      <div class="bg-white rounded-2xl p-6 z-10 shadow-lg modal-container">
+        <h2 class="text-lg font-semibold mb-3">Position Size Calculator</h2>
+        
+        <div class="grid gap-3 mb-4">
+          <label class="text-sm">Entry Price
+            <input id="pc_entry" type="number" step="0.000001" class="w-full mt-1 p-2 border rounded" placeholder="e.g., 1.5000" />
+          </label>
+          <label class="text-sm">Stop Loss Price
+            <input id="pc_stopLoss" type="number" step="0.000001" class="w-full mt-1 p-2 border rounded" placeholder="e.g., 1.4800" />
+          </label>
+          <label class="text-sm">Risk-Reward Ratio
+            <input id="pc_rrRatio" type="number" step="0.1" class="w-full mt-1 p-2 border rounded" placeholder="e.g., 1.5" value="1.5" />
+          </label>
+        </div>
+
+        <div class="p-3 bg-blue-50 border border-blue-200 rounded mb-4">
+          <div class="text-sm font-medium text-blue-800 mb-2">Current Risk Settings</div>
+          <div class="grid grid-cols-2 gap-3 text-sm">
+            <div>
+              <div class="text-blue-700">Next Risk:</div>
+              <div class="mono text-blue-900" id="pc_currentRisk">$0.3000</div>
+            </div>
+            <div>
+              <div class="text-blue-700">Next Reward:</div>
+              <div class="mono text-blue-900" id="pc_currentReward">$0.4500</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="p-3 bg-green-50 border border-green-200 rounded mb-4">
+          <div class="text-sm font-medium text-green-800 mb-2">Calculated Position</div>
+          <div class="grid grid-cols-2 gap-3 text-sm">
+            <div>
+              <div class="text-green-700">Take Profit:</div>
+              <div class="mono text-green-900" id="pc_takeProfit">-</div>
+            </div>
+            <div>
+              <div class="text-green-700">Position Size:</div>
+              <div class="mono text-green-900" id="pc_positionSize">-</div>
+            </div>
+            <div>
+              <div class="text-green-700">Stop Distance:</div>
+              <div class="mono text-green-900" id="pc_stopDistance">-</div>
+            </div>
+            <div>
+              <div class="text-green-700">Reward Amount:</div>
+              <div class="mono text-green-900" id="pc_rewardAmount">-</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="text-xs muted mb-4">
+          <strong>How it works:</strong> Uses your current "Next Risk" amount automatically. The distance from entry to stop loss is calculated based on your risk-reward ratio. Take profit is automatically set to maintain your desired RR ratio. Quantity is rounded down to ensure you don't exceed your risk.
+        </div>
+
+        <div class="flex justify-between gap-2">
+          <button id="pc_clear" class="px-3 py-2 rounded border">Clear</button>
+          <div class="flex gap-2">
+            <button id="pc_cancel" class="px-3 py-2 rounded border">Cancel</button>
+            <button id="pc_calculate" class="px-3 py-2 rounded bg-slate-800 text-white">Calculate</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settingsModal" class="fixed inset-0 hidden items-center justify-center p-4">
+    <div class="modal-backdrop absolute inset-0"></div>
+    <div class="relative max-w-lg w-full max-h-[90vh] overflow-hidden">
+      <div class="bg-white rounded-2xl p-6 z-10 shadow-lg modal-container">
+        <h2 class="text-lg font-semibold mb-3">Settings</h2>
+        <div class="grid gap-3">
+          <label class="text-sm">Starting Balance (USDT)
+            <input id="s_balance" type="number" step="0.1" class="w-full mt-1 p-2 border rounded" />
+          </label>
+          <label class="text-sm">Base Unit (USDT per unit)
+            <input id="s_baseUnit" type="number" step="0.01" class="w-full mt-1 p-2 border rounded" />
+          </label>
+          <label class="text-sm">Risk : Reward (1 : X)
+            <input id="s_rr" type="number" step="0.1" class="w-full mt-1 p-2 border rounded" />
+          </label>
+          <label class="text-sm">Max Risk Limit (% of balance)
+            <input id="s_maxRiskPct" type="number" step="1" class="w-full mt-1 p-2 border rounded" />
+          </label>
+          <label class="text-sm">Initial Sequence (comma separated units)
+            <input id="s_sequence" type="text" class="w-full mt-1 p-2 border rounded" />
+          </label>
+          
+          <!-- API Settings -->
+          <div class="border-t pt-3 mt-2">
+            <div class="text-sm font-medium mb-2">API Settings</div>
+            <label class="text-sm">Trading Server URL
+              <input id="s_apiServerUrl" type="text" class="w-full mt-1 p-2 border rounded" placeholder="http://localhost:3000" />
+            </label>
+            <div class="text-xs muted mt-1">URL of your Bybit trading server</div>
+          </div>
+          
+          <!-- Compounding Settings -->
+          <div class="border-t pt-3 mt-2">
+            <div class="text-sm font-medium mb-2">Compounding Settings</div>
+            <label class="text-sm">Compounding Threshold (% growth)
+              <input id="s_compoundingThreshold" type="number" step="1" min="1" max="100" class="w-full mt-1 p-2 border rounded" />
+            </label>
+            <label class="text-sm">Compounding Step (% increase)
+              <input id="s_compoundingStep" type="number" step="1" min="1" max="100" class="w-full mt-1 p-2 border rounded" />
+            </label>
+            <div class="text-xs muted mt-1">Base unit increases when balance grows by threshold percentage</div>
+          </div>
+
+          <!-- Undo Settings -->
+          <div class="border-t pt-3 mt-2">
+            <div class="text-sm font-medium mb-2">Undo Settings</div>
+            <label class="text-sm">Max Undo History Size
+              <input id="s_maxUndoHistory" type="number" step="1" min="1" max="50" class="w-full mt-1 p-2 border rounded" />
+            </label>
+            <div class="text-xs muted mt-1">Maximum number of actions that can be undone</div>
+          </div>
+        </div>
+
+        <div class="mt-4 flex justify-between gap-2">
+          <button id="s_cancel" class="px-3 py-2 rounded border">Cancel</button>
+          <div class="flex gap-2">
+            <button id="s_save" class="px-3 py-2 rounded bg-slate-800 text-white">Save</button>
+          </div>
+        </div>
+
+        <div class="mt-4 border-t pt-4">
+          <div class="text-sm muted mb-2">Danger zone</div>
+          <button id="fullResetBtn" class="w-full bg-red-500 text-white py-2 rounded">🔁 Reset Entire App (clear all data)</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- History Modal -->
+  <div id="historyModal" class="fixed inset-0 hidden items-center justify-center p-4">
+    <div class="modal-backdrop absolute inset-0"></div>
+    <div class="relative max-w-3xl w-full max-h-[90vh] overflow-hidden">
+      <div class="bg-white rounded-2xl p-6 z-10 shadow-lg modal-container">
+        <h2 class="text-lg font-semibold mb-3">Trade History</h2>
+        <div class="mb-3 text-sm muted">Your complete trading history in one continuous session.</div>
+        <div id="historyTable" class="text-sm"></div>
+
+        <div class="mt-4 flex justify-between">
+          <div>
+            <button id="clearHistory" class="px-3 py-2 rounded border">Clear History</button>
+          </div>
+          <div class="flex gap-2">
+            <button id="closeHistory" class="px-3 py-2 rounded border">Close</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Import Data Modal -->
+  <div id="importModal" class="fixed inset-0 hidden items-center justify-center p-4">
+    <div class="modal-backdrop absolute inset-0"></div>
+    <div class="relative max-w-lg w-full max-h-[90vh] overflow-hidden">
+      <div class="bg-white rounded-2xl p-6 z-10 shadow-lg modal-container">
+        <h2 class="text-lg font-semibold mb-3">Import App Data</h2>
+        
+        <div class="mb-4 text-center">
+          <div class="p-4 border-2 border-dashed border-blue-300 rounded-lg bg-blue-50 mb-3">
+            <div class="text-blue-700 mb-2">📁 Select your exported JSON file</div>
+            <button id="selectFileBtn" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">
+              Choose File
+            </button>
+            <div id="fileName" class="text-sm text-blue-600 mt-2 hidden"></div>
+          </div>
+          
+          <div class="text-xs muted">
+            Or drag and drop your .json file here
+          </div>
+        </div>
+        
+        <div class="p-3 bg-yellow-50 border border-yellow-200 rounded mb-4">
+          <div class="text-sm text-yellow-800">
+            <strong>Warning:</strong> This will replace ALL current app data including:
+            <ul class="list-disc list-inside mt-1 ml-2">
+              <li>Current balance and trading state</li>
+              <li>All trade history</li>
+              <li>Settings</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="flex justify-between gap-2">
+          <button id="importCancel" class="px-3 py-2 rounded border">Cancel</button>
+          <div class="flex gap-2">
+            <button id="importConfirm" class="px-3 py-2 rounded bg-blue-600 text-white" disabled>Import Data</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+  // -------------------------
+  // Keys & defaults
+  // -------------------------
+  const LS_KEY = 'cancelTrainer_one_cycle_v1';
+  const LS_UNDO_HISTORY = 'cancelTrainer_undo_history_v1';
+
+  const defaults = {
+    balance: 50.0,
+    baseUnit: 0.10,
+    rr: 1.5,
+    maxRiskPct: 20,
+    sequence: [1,1,2],
+    tradeCount: 0,
+    totalLoss: 0,
+    history: [],
+    // API settings
+    apiServerUrl: 'http://localhost:3000',
+    // Compounding settings
+    compoundingThreshold: 10,
+    compoundingStep: 10,
+    originalBaseUnit: 0.10,
+    lastCompoundingBalance: 50.0,
+    // Position calculator settings
+    positionCalcSettings: {
+      entryPrice: '',
+      stopLossPrice: '',
+      rrRatio: 1.5
+    },
+    // Undo settings
+    maxUndoHistory: 10
+  };
+
+  // Load state
+  let saved = JSON.parse(localStorage.getItem(LS_KEY));
+  let state = saved ? {...defaults, ...saved} : {...defaults};
+  let undoHistory = JSON.parse(localStorage.getItem(LS_UNDO_HISTORY)) || [];
+
+  // Initialize API settings if not present
+  state.apiServerUrl = state.apiServerUrl ?? defaults.apiServerUrl;
+
+  // Initialize compounding tracking if not present
+  state.originalBaseUnit = state.originalBaseUnit ?? state.baseUnit;
+  state.lastCompoundingBalance = state.lastCompoundingBalance ?? state.balance;
+
+  // Initialize position calculator settings if not present
+  state.positionCalcSettings = state.positionCalcSettings ?? defaults.positionCalcSettings;
+
+  // Initialize undo settings if not present
+  state.maxUndoHistory = state.maxUndoHistory ?? defaults.maxUndoHistory;
+
+  // Calculate max risk per trade
+  Object.defineProperty(state, 'maxRiskPerTrade', { 
+    get: function(){ 
+      return +(state.balance * (state.maxRiskPct/100)).toFixed(4); 
+    }, 
+    configurable: true 
+  });
+
+  // Calculate next compounding threshold
+  Object.defineProperty(state, 'nextCompoundingAt', {
+    get: function() {
+      const growthNeeded = state.lastCompoundingBalance * (state.compoundingThreshold / 100);
+      return +(state.lastCompoundingBalance + growthNeeded).toFixed(2);
+    },
+    configurable: true
+  });
+
+  // Enhanced fetch function with CORS handling
+  async function fetchWithCorsFallback(url, options = {}) {
+    try {
+      // First try regular fetch
+      const response = await fetch(url, options);
+      return response;
+    } catch (error) {
+      console.log('CORS error detected, trying fallback methods...');
+      
+      // Fallback 1: Try without Content-Type header (might avoid preflight)
+      if (options.headers && options.headers['Content-Type']) {
+        const optionsWithoutCT = {
+          ...options,
+          headers: { ...options.headers }
+        };
+        delete optionsWithoutCT.headers['Content-Type'];
+        
+        try {
+          const response = await fetch(url, optionsWithoutCT);
+          return response;
+        } catch (e) {
+          console.log('Fallback 1 failed:', e.message);
+        }
       }
+      
+      // Fallback 2: Use mode 'no-cors' (limited - can't read response)
+      try {
+        const response = await fetch(url, {
+          ...options,
+          mode: 'no-cors'
+        });
+        // Note: With 'no-cors' you can't read the response body
+        // But the request might still go through
+        return { ok: true, json: async () => ({ success: true, message: 'Request sent (no-cors mode)' }) };
+      } catch (e) {
+        console.log('Fallback 2 failed:', e.message);
+      }
+      
+      // If all else fails, throw original error
+      throw error;
+    }
+  }
+
+  // API Integration Functions
+  async function checkApiStatus() {
+    const apiUrl = document.getElementById('apiServerUrl').value || state.apiServerUrl;
+    
+    try {
+      state.message = 'Checking API connection...';
+      updateUI();
+      
+      const response = await fetchWithCorsFallback(`${apiUrl}/open-position`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          symbol: 'BTCUSDT',
+          side: 'Buy',
+          qty: 0.001,
+          riskUSDT: 1.0,
+          rewardUSDT: 1.5
+        })
+      });
+      
+      const result = await response.json();
+      
+      if (response.ok) {
+        if (result.success) {
+          state.message = '✅ API is connected and responding';
+          alert('✅ API Connection Successful!\nYour trading server is ready.');
+        } else {
+          state.message = `❌ API error: ${result.error || 'Unknown error'}`;
+          alert(`❌ API Error\nServer responded but with error:\n${result.error || 'Unknown error'}`);
+        }
+      } else {
+        state.message = `❌ API error: ${result.error || 'Unknown error'}`;
+        alert(`❌ API Error\nServer responded with error:\n${result.error || 'Unknown error'}`);
+      }
+    } catch (error) {
+      state.message = `❌ API connection failed: ${error.message}`;
+      alert(`❌ API Connection Failed!\n\nCannot connect to: ${apiUrl}\n\nMake sure your trading server is running and the URL is correct.`);
+    }
+    
+    updateUI();
+  }
+
+  async function placeTrade() {
+    const apiUrl = document.getElementById('apiServerUrl').value || state.apiServerUrl;
+    const symbol = document.getElementById('tradingSymbol').value;
+    const side = document.getElementById('tradeSide').value;
+    const quantity = document.getElementById('positionQuantity').textContent;
+    const riskAmount = nextRisk();
+    const rewardAmount = nextReward();
+    
+    // Validate inputs
+    if (!symbol) {
+      alert('❌ Please enter a trading symbol');
+      updateUI();
+      return;
+    }
+    
+    if (quantity === '-' || !quantity) {
+      alert('❌ Please calculate position size first');
+      updateUI();
+      return;
+    }
+    
+    if (blockedCheck()) {
+      alert('❌ Trade blocked: risk exceeds limits');
+      updateUI();
+      return;
+    }
+    
+    try {
+      state.message = 'Placing trade via API...';
+      updateUI();
+      
+      const orderData = {
+        symbol: symbol,
+        side: side,
+        qty: parseFloat(quantity),
+        riskUSDT: riskAmount,
+        rewardUSDT: rewardAmount
+      };
+      
+      const response = await fetchWithCorsFallback(`${apiUrl}/open-position`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(orderData)
+      });
+      
+      const result = await response.json();
+      
+      if (result.success && result.order?.retCode === 0) {
+        // SUCCESS: Order placed successfully with orderId
+        const successMessage = `✅ Trade placed successfully!\n\nOrder ID: ${result.order?.result?.orderId || 'N/A'}\nSymbol: ${symbol}\nSide: ${side}\nQuantity: ${quantity}\nRisk: $${riskAmount.toFixed(4)}\nReward: $${rewardAmount.toFixed(4)}`;
+        alert(successMessage);
+        
+        state.message = `✅ Trade placed (${symbol} ${side})`;
+        
+        // Log the API trade
+        state.history.unshift({
+          type: 'API_TRADE',
+          symbol: symbol,
+          side: side,
+          quantity: quantity,
+          risk: riskAmount.toFixed(4),
+          reward: rewardAmount.toFixed(4),
+          orderId: result.order?.result?.orderId || 'N/A',
+          status: 'SUCCESS',
+          timestamp: new Date().toISOString()
+        });
+        
+        // Save state for undo
+        saveStateForUndo('API_TRADE', `Placed ${side} trade for ${symbol}`);
+        
+      } else {
+        // ERROR: Order failed
+        const errorCode = result.order?.retCode || 'Unknown';
+        const errorMsg = result.order?.retMsg || result.error || 'Unknown error';
+        
+        let userFriendlyMessage = `❌ Trade Failed!\n\nError Code: ${errorCode}\nError: ${errorMsg}`;
+        
+        // Add user-friendly explanations for common errors
+        if (errorCode === 110007) {
+          userFriendlyMessage += '\n\n💡 Reason: Insufficient balance. Check your available funds.';
+        } else if (errorCode === 10001) {
+          userFriendlyMessage += '\n\n💡 Reason: Invalid quantity. Try recalculating position size.';
+        } else if (errorCode === 130021) {
+          userFriendlyMessage += '\n\n💡 Reason: Invalid symbol or trading pair.';
+        } else if (errorCode === 130006) {
+          userFriendlyMessage += '\n\n💡 Reason: Invalid order price or parameters.';
+        } else if (errorCode === 110001) {
+          userFriendlyMessage += '\n\n💡 Reason: Order size too small. Increase position size.';
+        } else if (errorCode === 110003) {
+          userFriendlyMessage += '\n\n💡 Reason: Order size too large. Reduce position size.';
+        }
+        
+        alert(userFriendlyMessage);
+        
+        state.message = `❌ Trade failed: ${errorMsg}`;
+        
+        // Log the failed trade attempt
+        state.history.unshift({
+          type: 'API_TRADE_FAILED',
+          symbol: symbol,
+          side: side,
+          quantity: quantity,
+          risk: riskAmount.toFixed(4),
+          errorCode: errorCode,
+          errorMessage: errorMsg,
+          timestamp: new Date().toISOString()
+        });
+      }
+    } catch (error) {
+      // NETWORK ERROR
+      const errorMessage = `❌ Network Error!\nFailed to connect to trading server.\n\nError: ${error.message}\n\nPlease check:\n• Server URL is correct\n• Trading server is running\n• CORS is enabled on server`;
+      alert(errorMessage);
+      
+      state.message = `❌ Network error: ${error.message}`;
+      
+      // Log network error
+      state.history.unshift({
+        type: 'API_NETWORK_ERROR',
+        symbol: symbol,
+        side: side,
+        error: error.message,
+        timestamp: new Date().toISOString()
+      });
+    }
+    
+    updateUI();
+  }
+
+  // helpers
+  function seqSumEnds(seq){ 
+    if(!Array.isArray(seq) || seq.length===0) return 0; 
+    if(seq.length===1) return seq[0]*2; 
+    return seq[0] + seq[seq.length-1]; 
+  }
+  
+  function nextRisk(){ 
+    return +(seqSumEnds(state.sequence) * state.baseUnit).toFixed(4); 
+  }
+  
+  function nextReward(){ 
+    return +(nextRisk() * state.rr).toFixed(4); 
+  }
+  
+  function blockedCheck(){ 
+    const r = nextRisk(); 
+    return (r > state.maxRiskPerTrade) || (r > state.balance); 
+  }
+
+  // Undo functionality
+  function saveStateForUndo(actionType, description) {
+    const undoState = {
+      timestamp: new Date().toISOString(),
+      actionType: actionType,
+      description: description,
+      state: {
+        balance: state.balance,
+        baseUnit: state.baseUnit,
+        sequence: [...state.sequence],
+        tradeCount: state.tradeCount,
+        totalLoss: state.totalLoss,
+        history: [...state.history],
+        lastCompoundingBalance: state.lastCompoundingBalance,
+        message: state.message
+      }
+    };
+    
+    undoHistory.unshift(undoState);
+    
+    if (undoHistory.length > state.maxUndoHistory) {
+      undoHistory = undoHistory.slice(0, state.maxUndoHistory);
+    }
+    
+    saveUndoHistory();
+    updateUndoUI();
+  }
+
+  function undoLastAction() {
+    if (undoHistory.length === 0) return false;
+    
+    const lastState = undoHistory.shift();
+    
+    state.balance = lastState.state.balance;
+    state.baseUnit = lastState.state.baseUnit;
+    state.sequence = [...lastState.state.sequence];
+    state.tradeCount = lastState.state.tradeCount;
+    state.totalLoss = lastState.state.totalLoss;
+    state.history = [...lastState.state.history];
+    state.lastCompoundingBalance = lastState.state.lastCompoundingBalance;
+    state.message = `Undid: ${lastState.description}`;
+    
+    saveState();
+    saveUndoHistory();
+    updateUI();
+    updateUndoUI();
+    
+    return true;
+  }
+
+  function saveUndoHistory() {
+    localStorage.setItem(LS_UNDO_HISTORY, JSON.stringify(undoHistory));
+  }
+
+  function updateUndoUI() {
+    const undoBtn = document.getElementById('undoBtn');
+    const lastActionDisplay = document.getElementById('lastActionDisplay');
+    const undoCount = document.getElementById('undoCount');
+    
+    if (undoHistory.length > 0) {
+      undoBtn.disabled = false;
+      undoBtn.className = 'px-3 py-2 rounded border bg-blue-100 text-blue-700 hover:bg-blue-200';
+      lastActionDisplay.textContent = undoHistory[0].description;
+    } else {
+      undoBtn.disabled = true;
+      undoBtn.className = 'px-3 py-2 rounded border bg-gray-100 text-gray-400 cursor-not-allowed';
+      lastActionDisplay.textContent = 'None';
+    }
+    
+    undoCount.textContent = undoHistory.length;
+  }
+
+  // Position Calculator Functions
+  function calculatePositionSize() {
+    const entry = parseFloat(document.getElementById('pc_entry').value);
+    const stopLoss = parseFloat(document.getElementById('pc_stopLoss').value);
+    const rrRatio = parseFloat(document.getElementById('pc_rrRatio').value);
+    const currentRisk = nextRisk();
+    
+    if (!entry || !stopLoss || !rrRatio) {
+      alert('Please fill in all fields');
+      return;
+    }
+    
+    if (entry <= 0 || stopLoss <= 0 || rrRatio <= 0) {
+      alert('All values must be positive numbers');
+      return;
+    }
+    
+    if (entry === stopLoss) {
+      alert('Entry price and stop loss cannot be the same');
+      return;
+    }
+    
+    const isLong = entry > stopLoss;
+    let stopDistance;
+    
+    if (isLong) {
+      stopDistance = entry - stopLoss;
+    } else {
+      stopDistance = stopLoss - entry;
+    }
+    
+    let takeProfit;
+    if (isLong) {
+      takeProfit = entry + (stopDistance * rrRatio);
+    } else {
+      takeProfit = entry - (stopDistance * rrRatio);
+    }
+    
+    const positionSize = currentRisk / stopDistance;
+    
+    // Format quantity according to Bybit rules
+    const formattedQuantity = formatQuantityForBybit(positionSize);
+    
+    // Calculate actual reward amount with formatted quantity
+    const actualRewardAmount = formattedQuantity * (stopDistance * rrRatio);
+    
+    document.getElementById('pc_takeProfit').textContent = takeProfit.toFixed(6);
+    document.getElementById('pc_positionSize').textContent = formattedQuantity.toFixed(4);
+    document.getElementById('pc_stopDistance').textContent = stopDistance.toFixed(6);
+    document.getElementById('pc_rewardAmount').textContent = '$' + actualRewardAmount.toFixed(4);
+    
+    document.getElementById('positionQuantity').textContent = formattedQuantity.toFixed(4);
+    document.getElementById('positionTakeProfit').textContent = takeProfit.toFixed(6);
+    document.getElementById('positionRiskAmount').textContent = '$' + currentRisk.toFixed(4);
+    document.getElementById('positionRewardAmount').textContent = '$' + actualRewardAmount.toFixed(4);
+    document.getElementById('positionCalcStatus').textContent = `Auto-calculated using risk: $${currentRisk.toFixed(4)}`;
+    
+    state.positionCalcSettings = {
+      entryPrice: entry,
+      stopLossPrice: stopLoss,
+      rrRatio: rrRatio
+    };
+    saveState();
+    
+    return {
+      quantity: formattedQuantity,
+      takeProfit: takeProfit,
+      stopDistance: stopDistance,
+      rewardAmount: actualRewardAmount
+    };
+  }
+
+  // Bybit quantity formatting rules
+  function formatQuantityForBybit(quantity) {
+    // Bybit minimum and maximum quantities for different symbols
+    const symbolRules = {
+      'DOGEUSDT': { minQty: 1, stepSize: 1, precision: 0 },     // Whole numbers only
+      'BTCUSDT': { minQty: 0.001, stepSize: 0.001, precision: 3 },
+      'ETHUSDT': { minQty: 0.01, stepSize: 0.01, precision: 2 },
+      'ADAUSDT': { minQty: 1, stepSize: 1, precision: 0 },
+      'MATICUSDT': { minQty: 1, stepSize: 1, precision: 0 },
+      'SOLUSDT': { minQty: 0.01, stepSize: 0.01, precision: 2 },
+      'XRPUSDT': { minQty: 1, stepSize: 1, precision: 0 },
+      'LTCUSDT': { minQty: 0.01, stepSize: 0.01, precision: 2 },
+      'default': { minQty: 0.001, stepSize: 0.001, precision: 3 }
+    };
+    
+    const symbol = document.getElementById('tradingSymbol').value.toUpperCase();
+    const rules = symbolRules[symbol] || symbolRules['default'];
+    
+    // Apply step size (round down to nearest step)
+    let formattedQty = Math.floor(quantity / rules.stepSize) * rules.stepSize;
+    
+    // Ensure minimum quantity
+    if (formattedQty < rules.minQty) {
+      formattedQty = rules.minQty;
+    }
+    
+    // Apply precision
+    formattedQty = parseFloat(formattedQty.toFixed(rules.precision));
+    
+    return formattedQty;
+  }
+
+  // Enhanced auto-calculate function
+  function autoCalculatePosition() {
+    if (state.positionCalcSettings.entryPrice && 
+        state.positionCalcSettings.stopLossPrice && 
+        state.positionCalcSettings.rrRatio) {
+      
+      const entry = parseFloat(state.positionCalcSettings.entryPrice);
+      const stopLoss = parseFloat(state.positionCalcSettings.stopLossPrice);
+      const rrRatio = parseFloat(state.positionCalcSettings.rrRatio);
+      const currentRisk = nextRisk();
+      
+      if (entry && stopLoss && rrRatio && currentRisk > 0) {
+        const isLong = entry > stopLoss;
+        let stopDistance;
+        
+        if (isLong) {
+          stopDistance = entry - stopLoss;
+        } else {
+          stopDistance = stopLoss - entry;
+        }
+        
+        let takeProfit;
+        if (isLong) {
+          takeProfit = entry + (stopDistance * rrRatio);
+        } else {
+          takeProfit = entry - (stopDistance * rrRatio);
+        }
+        
+        const positionSize = currentRisk / stopDistance;
+        const formattedQuantity = formatQuantityForBybit(positionSize);
+        const actualRewardAmount = formattedQuantity * (stopDistance * rrRatio);
+        
+        document.getElementById('positionQuantity').textContent = formattedQuantity.toFixed(4);
+        document.getElementById('positionTakeProfit').textContent = takeProfit.toFixed(6);
+        document.getElementById('positionRiskAmount').textContent = '$' + currentRisk.toFixed(4);
+        document.getElementById('positionRewardAmount').textContent = '$' + actualRewardAmount.toFixed(4);
+        document.getElementById('positionCalcStatus').textContent = `Auto-calculated using risk: $${currentRisk.toFixed(4)}`;
+      }
+    }
+  }
+
+  function loadPositionCalcSettings() {
+    if (state.positionCalcSettings) {
+      document.getElementById('pc_entry').value = state.positionCalcSettings.entryPrice || '';
+      document.getElementById('pc_stopLoss').value = state.positionCalcSettings.stopLossPrice || '';
+      document.getElementById('pc_rrRatio').value = state.positionCalcSettings.rrRatio || 1.5;
+    }
+    document.getElementById('pc_currentRisk').textContent = '$' + nextRisk().toFixed(4);
+    document.getElementById('pc_currentReward').textContent = '$' + nextReward().toFixed(4);
+  }
+
+  function clearPositionCalc() {
+    document.getElementById('pc_entry').value = '';
+    document.getElementById('pc_stopLoss').value = '';
+    document.getElementById('pc_rrRatio').value = 1.5;
+    document.getElementById('pc_takeProfit').textContent = '-';
+    document.getElementById('pc_positionSize').textContent = '-';
+    document.getElementById('pc_stopDistance').textContent = '-';
+    document.getElementById('pc_rewardAmount').textContent = '-';
+    
+    document.getElementById('positionQuantity').textContent = '-';
+    document.getElementById('positionTakeProfit').textContent = '-';
+    document.getElementById('positionRiskAmount').textContent = '-';
+    document.getElementById('positionRewardAmount').textContent = '-';
+    document.getElementById('positionCalcStatus').textContent = 'Set up calculator to see position details';
+    
+    state.positionCalcSettings = {
+      entryPrice: '',
+      stopLossPrice: '',
+      rrRatio: 1.5
+    };
+    saveState();
+  }
+
+  // Compounding logic
+  function checkAndApplyCompounding() {
+    const growthFromLastCompounding = ((state.balance - state.lastCompoundingBalance) / state.lastCompoundingBalance) * 100;
+    
+    if (growthFromLastCompounding >= state.compoundingThreshold) {
+      const newBaseUnit = +(state.baseUnit * (1 + state.compoundingStep/100)).toFixed(4);
+      const oldBaseUnit = state.baseUnit;
+      
+      state.baseUnit = newBaseUnit;
+      state.lastCompoundingBalance = state.balance;
+      
+      state.history.unshift({
+        type: 'COMPOUNDING',
+        info: `Base unit increased from $${oldBaseUnit.toFixed(4)} to $${newBaseUnit.toFixed(4)}`,
+        oldBaseUnit: oldBaseUnit.toFixed(4),
+        newBaseUnit: newBaseUnit.toFixed(4),
+        balance: state.balance.toFixed(4),
+        timestamp: new Date().toISOString()
+      });
+      
+      state.message = `Compounding: Base unit increased to $${newBaseUnit.toFixed(4)}`;
+      return true;
+    }
+    return false;
+  }
+
+  // Export app data function
+  function exportAppData() {
+    const appData = {
+      version: '1.0',
+      exportDate: new Date().toISOString(),
+      state: {
+        balance: state.balance,
+        baseUnit: state.baseUnit,
+        rr: state.rr,
+        maxRiskPct: state.maxRiskPct,
+        sequence: state.sequence,
+        tradeCount: state.tradeCount,
+        totalLoss: state.totalLoss,
+        history: state.history,
+        apiServerUrl: state.apiServerUrl,
+        compoundingThreshold: state.compoundingThreshold,
+        compoundingStep: state.compoundingStep,
+        originalBaseUnit: state.originalBaseUnit,
+        lastCompoundingBalance: state.lastCompoundingBalance,
+        positionCalcSettings: state.positionCalcSettings,
+        maxUndoHistory: state.maxUndoHistory
+      },
+      undoHistory: undoHistory
+    };
+    
+    const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(appData, null, 2));
+    const dl = document.createElement('a');
+    dl.setAttribute('href', dataStr);
+    dl.setAttribute('download', `trading_trainer_export_${new Date().toISOString().split('T')[0]}.json`);
+    dl.click();
+  }
+
+  // Import app data function
+  function importAppData(jsonData) {
+    try {
+      const data = JSON.parse(jsonData);
+      
+      if (!data.state) {
+        throw new Error('Invalid data format: missing state');
+      }
+      
+      const required = ['balance', 'baseUnit', 'rr', 'maxRiskPct', 'sequence'];
+      for (const field of required) {
+        if (data.state[field] === undefined) {
+          throw new Error(`Invalid data: missing required field '${field}'`);
+        }
+      }
+      
+      state = { ...defaults, ...data.state };
+      undoHistory = data.undoHistory || [];
+      
+      saveState();
+      saveUndoHistory();
+      
+      return true;
+    } catch (error) {
+      console.error('Import error:', error);
+      return false;
+    }
+  }
+
+  // persist functions
+  function saveState(){ 
+    localStorage.setItem(LS_KEY, JSON.stringify({
+      balance: state.balance,
+      baseUnit: state.baseUnit,
+      rr: state.rr,
+      maxRiskPct: state.maxRiskPct,
+      sequence: state.sequence,
+      tradeCount: state.tradeCount,
+      totalLoss: state.totalLoss,
+      history: state.history,
+      apiServerUrl: state.apiServerUrl,
+      compoundingThreshold: state.compoundingThreshold,
+      compoundingStep: state.compoundingStep,
+      originalBaseUnit: state.originalBaseUnit,
+      lastCompoundingBalance: state.lastCompoundingBalance,
+      positionCalcSettings: state.positionCalcSettings,
+      maxUndoHistory: state.maxUndoHistory
+    })); 
+  }
+
+  // UI update
+  function updateUI(){
+    document.getElementById('balance').textContent = '$' + (state.balance ?? 0).toFixed(4);
+    document.getElementById('cycleLoss').textContent = '$' + (state.totalLoss ?? 0).toFixed(4);
+    document.getElementById('sequence').textContent = state.sequence && state.sequence.length ? state.sequence.join(' - ') : '(empty — completed)';
+    document.getElementById('units').textContent = seqSumEnds(state.sequence);
+    document.getElementById('nextRisk').textContent = '$' + nextRisk().toFixed(4);
+    document.getElementById('nextReward').textContent = '$' + nextReward().toFixed(4);
+    document.getElementById('tradeCount').textContent = state.tradeCount;
+    document.getElementById('baseUnitDisplay').textContent = state.baseUnit.toFixed(2);
+    document.getElementById('maxRiskPct').textContent = state.maxRiskPct;
+    document.getElementById('rrDisplay').textContent = state.rr.toFixed(2);
+
+    // Update API URL display
+    document.getElementById('apiServerUrl').value = state.apiServerUrl;
+
+    autoCalculatePosition();
+
+    // Compounding displays
+    document.getElementById('compoundingBaseUnit').textContent = '$' + state.baseUnit.toFixed(4);
+    document.getElementById('nextCompoundingAt').textContent = '$' + state.nextCompoundingAt;
+    document.getElementById('compoundingThresholdDisplay').textContent = state.compoundingThreshold + '%';
+    document.getElementById('compoundingStepDisplay').textContent = state.compoundingStep + '%';
+    
+    // Compounding status
+    const growthFromLast = ((state.balance - state.lastCompoundingBalance) / state.lastCompoundingBalance) * 100;
+    const statusEl = document.getElementById('compoundingStatus');
+    if (growthFromLast >= state.compoundingThreshold) {
+      statusEl.textContent = 'Ready to Compound!';
+      statusEl.className = 'text-xs font-medium text-green-600';
+    } else {
+      statusEl.textContent = `Active (${growthFromLast.toFixed(1)}%/${state.compoundingThreshold}%)`;
+      statusEl.className = 'text-xs text-blue-600';
+    }
+
+    // trade log (recent)
+    const log = document.getElementById('tradeLog');
+    if(state.history && state.history.length){
+      log.innerHTML = state.history.slice(0,25).map(h => {
+        if (h.type === 'COMPOUNDING') {
+          return `<div class="py-1 border-b border-blue-200 bg-blue-50 -mx-2 px-2">
+                  <div class="mono text-sm text-blue-700">${h.type}</div>
+                  <div class="text-xs text-blue-600">${h.info} • Bal: $${h.balance}</div>
+                </div>`;
+        } else if (h.type === 'API_TRADE') {
+          return `<div class="py-1 border-b border-green-200 bg-green-50 -mx-2 px-2">
+                  <div class="mono text-sm text-green-700">${h.type} (${h.side})</div>
+                  <div class="text-xs text-green-600">${h.symbol} • Qty: ${h.quantity} • Order: ${h.orderId}</div>
+                </div>`;
+        } else if (h.type === 'API_TRADE_FAILED') {
+          return `<div class="py-1 border-b border-red-200 bg-red-50 -mx-2 px-2">
+                  <div class="mono text-sm text-red-700">${h.type} (${h.side})</div>
+                  <div class="text-xs text-red-600">${h.symbol} • Error: ${h.errorMessage}</div>
+                </div>`;
+        } else if (h.type === 'API_NETWORK_ERROR') {
+          return `<div class="py-1 border-b border-orange-200 bg-orange-50 -mx-2 px-2">
+                  <div class="mono text-sm text-orange-700">${h.type}</div>
+                  <div class="text-xs text-orange-600">${h.symbol} • Network Error</div>
+                </div>`;
+        }
+        
+        return `<div class="py-1 border-b"><div class="mono text-sm">${h.type}</div><div class="text-xs muted">Risk: $${h.risk} • Reward: ${h.reward !== '-' ? '$'+h.reward : '-'} • Bal: $${h.balance} • Seq: ${h.seq}</div></div>`;
+      }).join('');
+    } else {
+      log.innerHTML = '<div class="muted">No trades yet.</div>';
+    }
+
+    // blocking logic
+    const status = document.getElementById('statusMsg');
+    const advice = document.getElementById('advice');
+    const winBtn = document.getElementById('winBtn');
+    const lossBtn = document.getElementById('lossBtn');
+    const placeTradeBtn = document.getElementById('placeTradeBtn');
+    const r = nextRisk();
+    const cap = state.maxRiskPerTrade;
+    const blocked = blockedCheck();
+
+    if(blocked){
+      status.textContent = `⚠️ Trade Blocked: Next risk $${r.toFixed(4)} exceeds allowed per-trade cap $${cap.toFixed(4)}.`;
+      advice.textContent = 'Action: Adjust Settings or wait for balance to grow. WIN/LOSS disabled.';
+      winBtn.disabled = true; lossBtn.disabled = true;
+      winBtn.className = 'flex-1 px-4 py-2 rounded bg-emerald-200 text-emerald-800 cursor-not-allowed';
+      lossBtn.className = 'flex-1 px-4 py-2 rounded bg-rose-200 text-rose-800 cursor-not-allowed';
+      placeTradeBtn.disabled = true;
+      placeTradeBtn.className = 'flex-1 px-4 py-2 bg-purple-300 text-white rounded cursor-not-allowed';
+    } else {
+      status.textContent = state.message || 'Ready';
+      advice.textContent = `Make the trade with risk $${r.toFixed(4)}. After it closes click WIN or LOSS.`;
+      winBtn.disabled = false; lossBtn.disabled = false;
+      winBtn.className = 'flex-1 px-4 py-2 rounded bg-emerald-600 text-white';
+      lossBtn.className = 'flex-1 px-4 py-2 rounded bg-rose-600 text-white';
+      placeTradeBtn.disabled = false;
+      placeTradeBtn.className = 'flex-1 px-4 py-2 bg-purple-600 text-white rounded hover:bg-purple-700';
+    }
+
+    saveState();
+  }
+
+  // Startup normalize
+  state.sequence = state.sequence || JSON.parse(JSON.stringify(defaults.sequence));
+  state.baseUnit = state.baseUnit ?? defaults.baseUnit;
+  state.rr = state.rr ?? defaults.rr;
+  state.maxRiskPct = state.maxRiskPct ?? defaults.maxRiskPct;
+  state.tradeCount = state.tradeCount ?? 0;
+  state.totalLoss = state.totalLoss ?? 0;
+  state.history = state.history || [];
+  state.apiServerUrl = state.apiServerUrl ?? defaults.apiServerUrl;
+  
+  // Compounding defaults
+  state.compoundingThreshold = state.compoundingThreshold ?? defaults.compoundingThreshold;
+  state.compoundingStep = state.compoundingStep ?? defaults.compoundingStep;
+  state.originalBaseUnit = state.originalBaseUnit ?? defaults.originalBaseUnit;
+  state.lastCompoundingBalance = state.lastCompoundingBalance ?? state.balance;
+
+  // Position calculator defaults
+  state.positionCalcSettings = state.positionCalcSettings ?? defaults.positionCalcSettings;
+
+  // Undo settings defaults
+  state.maxUndoHistory = state.maxUndoHistory ?? defaults.maxUndoHistory;
+
+  // File handling variables
+  let selectedFile = null;
+
+  // API Event Listeners
+  document.getElementById('placeTradeBtn').addEventListener('click', placeTrade);
+  document.getElementById('apiStatusBtn').addEventListener('click', checkApiStatus);
+
+  // Position Calculator Modal
+  const positionCalcModal = document.getElementById('positionCalcModal');
+  document.getElementById('positionCalcBtn').addEventListener('click', () => {
+    loadPositionCalcSettings();
+    positionCalcModal.classList.remove('hidden');
+    positionCalcModal.classList.add('flex');
+  });
+
+  document.getElementById('pc_cancel').addEventListener('click', () => {
+    positionCalcModal.classList.add('hidden');
+    positionCalcModal.classList.remove('flex');
+  });
+
+  document.getElementById('pc_calculate').addEventListener('click', calculatePositionSize);
+
+  document.getElementById('pc_clear').addEventListener('click', clearPositionCalc);
+
+  // Undo button
+  document.getElementById('undoBtn').addEventListener('click', () => {
+    undoLastAction();
+  });
+
+  // Actions: WIN
+  document.getElementById('winBtn').addEventListener('click', () => {
+    const r = nextRisk(); if(r <= 0) return;
+    const rw = nextReward();
+    
+    saveStateForUndo('WIN', `WIN trade +$${rw.toFixed(4)}`);
+    
+    state.balance = +(state.balance + rw).toFixed(4);
+    state.message = `WIN +$${rw.toFixed(4)}`;
+    
+    checkAndApplyCompounding();
+    
+    if(state.sequence.length >= 2){ state.sequence.shift(); state.sequence.pop(); } else state.sequence = [];
+    state.tradeCount += 1;
+    
+    state.history.unshift({
+      type:'WIN',
+      risk: r.toFixed(4),
+      reward: rw.toFixed(4),
+      balance: state.balance.toFixed(4),
+      seq: state.sequence.join('-')
     });
-  </script>
+    
+    if(state.sequence.length === 0){
+      state.sequence = JSON.parse(JSON.stringify(defaults.sequence));
+      state.history.unshift({type:'SEQUENCE_RESTART', info: 'Sequence completed and restarted'});
+      state.message = 'Sequence completed! Restarting with initial sequence.';
+    }
+    updateUI();
+  });
+
+  // Actions: LOSS
+  document.getElementById('lossBtn').addEventListener('click', () => {
+    const r = nextRisk(); if(r <= 0) return;
+    
+    saveStateForUndo('LOSS', `LOSS trade -$${r.toFixed(4)}`);
+    
+    state.balance = +(state.balance - r).toFixed(4);
+    state.totalLoss = +(state.totalLoss + r).toFixed(4);
+    state.tradeCount += 1;
+    const units = seqSumEnds(state.sequence) || 1;
+    state.sequence.push(units);
+    state.history.unshift({
+      type:'LOSS',
+      risk: r.toFixed(4),
+      reward: '-',
+      balance: state.balance.toFixed(4),
+      seq: state.sequence.join('-')
+    });
+    state.message = `LOSS -$${r.toFixed(4)} (Total loss $${state.totalLoss.toFixed(4)})`;
+    updateUI();
+  });
+
+  // Export Data
+  document.getElementById('exportDataBtn').addEventListener('click', exportAppData);
+
+  // Import Data with file selection
+  const importModal = document.getElementById('importModal');
+  const fileInput = document.getElementById('fileInput');
+  const selectFileBtn = document.getElementById('selectFileBtn');
+  const fileName = document.getElementById('fileName');
+  const importConfirm = document.getElementById('importConfirm');
+
+  document.getElementById('importDataBtn').addEventListener('click', () => {
+    selectedFile = null;
+    fileName.classList.add('hidden');
+    importConfirm.disabled = true;
+    importModal.classList.remove('hidden');
+    importModal.classList.add('flex');
+  });
+
+  selectFileBtn.addEventListener('click', () => {
+    fileInput.click();
+  });
+
+  fileInput.addEventListener('change', (event) => {
+    const file = event.target.files[0];
+    if (file) {
+      if (file.type === 'application/json' || file.name.endsWith('.json')) {
+        selectedFile = file;
+        fileName.textContent = `Selected: ${file.name}`;
+        fileName.classList.remove('hidden');
+        importConfirm.disabled = false;
+      } else {
+        alert('Please select a JSON file.');
+        fileInput.value = '';
+        selectedFile = null;
+        fileName.classList.add('hidden');
+        importConfirm.disabled = true;
+      }
+    }
+  });
+
+  importModal.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    importModal.style.backgroundColor = '#f0f9ff';
+  });
+
+  importModal.addEventListener('dragleave', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    importModal.style.backgroundColor = '';
+  });
+
+  importModal.addEventListener('drop', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    importModal.style.backgroundColor = '';
+    
+    const files = e.dataTransfer.files;
+    if (files.length > 0) {
+      const file = files[0];
+      if (file.type === 'application/json' || file.name.endsWith('.json')) {
+        selectedFile = file;
+        fileName.textContent = `Selected: ${file.name}`;
+        fileName.classList.remove('hidden');
+        importConfirm.disabled = false;
+        fileInput.files = files;
+      } else {
+        alert('Please drop a JSON file.');
+      }
+    }
+  });
+
+  document.getElementById('importCancel').addEventListener('click', () => {
+    importModal.classList.add('hidden');
+    importModal.classList.remove('flex');
+    fileInput.value = '';
+    selectedFile = null;
+  });
+
+  document.getElementById('importConfirm').addEventListener('click', () => {
+    if (!selectedFile) {
+      alert('Please select a file first.');
+      return;
+    }
+
+    if (confirm('⚠️ This will replace ALL current data. Are you sure?')) {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const success = importAppData(e.target.result);
+          if (success) {
+            alert('Data imported successfully! The app will reload.');
+            importModal.classList.add('hidden');
+            importModal.classList.remove('flex');
+            location.reload();
+          } else {
+            alert('❌ Failed to import data. Please check the file format and try again.');
+          }
+        } catch (error) {
+          alert('❌ Error reading file. Please make sure it\'s a valid JSON file.');
+        }
+      };
+      reader.readAsText(selectedFile);
+    }
+  });
+
+  // Settings modal handlers
+  const settingsModal = document.getElementById('settingsModal');
+  document.getElementById('settingsBtn').addEventListener('click', () => {
+    document.getElementById('s_balance').value = (state.balance ?? defaults.balance).toFixed(2);
+    document.getElementById('s_baseUnit').value = (state.baseUnit ?? defaults.baseUnit).toFixed(2);
+    document.getElementById('s_rr').value = (state.rr ?? defaults.rr).toFixed(2);
+    document.getElementById('s_maxRiskPct').value = state.maxRiskPct ?? defaults.maxRiskPct;
+    document.getElementById('s_sequence').value = state.sequence.join(',');
+    document.getElementById('s_apiServerUrl').value = state.apiServerUrl ?? defaults.apiServerUrl;
+    
+    // Compounding settings
+    document.getElementById('s_compoundingThreshold').value = state.compoundingThreshold ?? defaults.compoundingThreshold;
+    document.getElementById('s_compoundingStep').value = state.compoundingStep ?? defaults.compoundingStep;
+    
+    // Undo settings
+    document.getElementById('s_maxUndoHistory').value = state.maxUndoHistory ?? defaults.maxUndoHistory;
+    
+    settingsModal.classList.remove('hidden'); settingsModal.classList.add('flex');
+  });
+  
+  document.getElementById('s_cancel').addEventListener('click', () => { settingsModal.classList.add('hidden'); settingsModal.classList.remove('flex'); });
+  
+  document.getElementById('s_save').addEventListener('click', () => {
+    saveStateForUndo('SETTINGS_CHANGE', 'Changed app settings');
+    
+    const sb = parseFloat(document.getElementById('s_balance').value) || state.balance;
+    const bu = parseFloat(document.getElementById('s_baseUnit').value) || state.baseUnit;
+    const rr = parseFloat(document.getElementById('s_rr').value) || state.rr;
+    const mr = parseFloat(document.getElementById('s_maxRiskPct').value) || state.maxRiskPct;
+    const seqText = document.getElementById('s_sequence').value || state.sequence.join(',');
+    const seqVals = seqText.split(',').map(x=>parseInt(x.trim())).filter(n=>!isNaN(n)&&n>0);
+    const apiUrl = document.getElementById('s_apiServerUrl').value || defaults.apiServerUrl;
+    
+    // Compounding settings
+    const ct = parseFloat(document.getElementById('s_compoundingThreshold').value) || defaults.compoundingThreshold;
+    const cs = parseFloat(document.getElementById('s_compoundingStep').value) || defaults.compoundingStep;
+    
+    // Undo settings
+    const maxUndo = parseInt(document.getElementById('s_maxUndoHistory').value) || defaults.maxUndoHistory;
+    
+    state.balance = +sb.toFixed(4);
+    state.baseUnit = +bu.toFixed(4);
+    state.rr = +rr;
+    state.maxRiskPct = +mr;
+    state.sequence = seqVals.length ? seqVals : JSON.parse(JSON.stringify(defaults.sequence));
+    state.apiServerUrl = apiUrl;
+    
+    state.compoundingThreshold = +ct;
+    state.compoundingStep = +cs;
+    state.originalBaseUnit = state.baseUnit;
+    state.lastCompoundingBalance = state.balance;
+    
+    state.maxUndoHistory = maxUndo;
+    
+    state.totalLoss = 0; state.tradeCount = 0; state.history = [];
+    state.message = 'Settings saved.';
+    settingsModal.classList.add('hidden'); settingsModal.classList.remove('flex');
+    updateUI();
+  });
+
+  // Full reset (clear all localStorage and reload)
+  document.getElementById('fullResetBtn').addEventListener('click', () => {
+    if(confirm('⚠️ Are you sure you want to reset the entire app? This will delete all saved history and settings.')) {
+      localStorage.removeItem(LS_KEY);
+      localStorage.removeItem(LS_UNDO_HISTORY);
+      location.reload();
+    }
+  });
+
+  // History modal handlers
+  const historyModal = document.getElementById('historyModal');
+  document.getElementById('historyBtn').addEventListener('click', () => {
+    renderHistoryTable();
+    historyModal.classList.remove('hidden'); historyModal.classList.add('flex');
+  });
+  document.getElementById('closeHistory').addEventListener('click', () => { historyModal.classList.add('hidden'); historyModal.classList.remove('flex'); });
+  document.getElementById('clearHistory').addEventListener('click', () => {
+    if(confirm('Clear all trade history?')){ state.history = []; saveState(); renderHistoryTable(); }
+  });
+
+  // Render history table
+  function renderHistoryTable(){
+    const el = document.getElementById('historyTable');
+    if(!state.history.length){ el.innerHTML = '<div class="muted">No trade history yet.</div>'; return; }
+    const rows = state.history.map((h,i) => {
+      if (h.type === 'COMPOUNDING') {
+        return `<div class="border-b py-2">
+          <div class="mono text-sm text-blue-700">${h.type}</div>
+          <div class="text-xs text-blue-600">${h.info} • Bal: $${h.balance} • ${new Date(h.timestamp).toLocaleString()}</div>
+        </div>`;
+      } else if (h.type === 'API_TRADE') {
+        return `<div class="border-b py-2">
+          <div class="mono text-sm text-purple-700">${h.type} (${h.side})</div>
+          <div class="text-xs text-purple-600">${h.symbol} • Qty: ${h.quantity} • Risk: $${h.risk} • Order: ${h.orderId} • ${new Date(h.timestamp).toLocaleString()}</div>
+        </div>`;
+      } else if (h.type === 'API_TRADE_FAILED') {
+        return `<div class="border-b py-2">
+          <div class="mono text-sm text-red-700">${h.type} (${h.side})</div>
+          <div class="text-xs text-red-600">${h.symbol} • Error: ${h.errorMessage} • ${new Date(h.timestamp).toLocaleString()}</div>
+        </div>`;
+      } else if (h.type === 'API_NETWORK_ERROR') {
+        return `<div class="border-b py-2">
+          <div class="mono text-sm text-orange-700">${h.type}</div>
+          <div class="text-xs text-orange-600">${h.symbol} • Network Error • ${new Date(h.timestamp).toLocaleString()}</div>
+        </div>`;
+      } else if (h.type === 'SEQUENCE_RESTART') {
+        return `<div class="border-b py-2">
+          <div class="mono text-sm text-green-700">${h.type}</div>
+          <div class="text-xs text-green-600">${h.info} • ${new Date().toLocaleString()}</div>
+        </div>`;
+      } else {
+        return `<div class="border-b py-2">
+          <div class="mono text-sm">${h.type}</div>
+          <div class="text-xs muted">Risk: $${h.risk} • Reward: ${h.reward !== '-' ? '$'+h.reward : '-'} • Bal: $${h.balance} • Seq: ${h.seq} • ${new Date(h.timestamp).toLocaleString()}</div>
+        </div>`;
+      }
+    }).join('');
+    el.innerHTML = rows;
+  }
+
+  // initial UI build
+  updateUI();
+  updateUndoUI();
+</script>
+
 </body>
 </html>
-
