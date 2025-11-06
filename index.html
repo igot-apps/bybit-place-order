@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bybit Trade Test</title>
+  <style>
+    body {
+      font-family: system-ui, sans-serif;
+      background: #0d1117;
+      color: #e6edf3;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 40px;
+    }
+    h1 {
+      color: #00d084;
+    }
+    button {
+      background: #00d084;
+      color: #0d1117;
+      border: none;
+      padding: 12px 24px;
+      border-radius: 8px;
+      font-size: 16px;
+      cursor: pointer;
+    }
+    pre {
+      background: #161b22;
+      color: #00ff9c;
+      padding: 16px;
+      border-radius: 8px;
+      width: 90%;
+      max-width: 700px;
+      overflow-x: auto;
+      white-space: pre-wrap;
+      margin-top: 20px;
+    }
+  </style>
+</head>
+<body>
+  <h1>🚀 Bybit Live Trade Test</h1>
+  <p>This test sends a real trade request to your local Node.js server.</p>
+  <button id="sendTrade">Send Trade Request</button>
+
+  <pre id="result">Waiting for response...</pre>
+
+  <script>
+    const resultBox = document.getElementById("result");
+    const button = document.getElementById("sendTrade");
+
+    button.addEventListener("click", async () => {
+      resultBox.textContent = "⏳ Sending trade request...";
+
+      try {
+        const res = await fetch("http://localhost:3000/open-position", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            symbol: "DOGEUSDT",
+            side: "Sell",
+            qty: 50,
+            riskUSDT: 1.0,
+            rewardUSDT: 1.12
+          })
+        });
+
+        const data = await res.json();
+        resultBox.textContent = JSON.stringify(data, null, 2);
+      } catch (err) {
+        resultBox.textContent = "❌ Error:\n" + err;
+      }
+    });
+  </script>
+</body>
+</html>
+
